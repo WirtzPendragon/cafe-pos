@@ -5,8 +5,8 @@ from ui.theme import console
 
 # daftar semua menu beserta role mana aja yang boleh akses
 DAFTAR_MENU = [
-    ("kasir", "Transaksi Kasir", ["Admin", "Kasir", "Manager"]),
-    ("shift", "Buka / Tutup Shift", ["Admin", "Kasir", "Manager"]),
+    ("kasir", "Transaksi Kasir", ["Kasir"]),
+    ("shift", "Buka / Tutup Shift", ["Kasir"]),
     ("produk", "Kelola Produk", ["Admin", "Manager"]),
     ("laporan", "Laporan Penjualan", ["Admin", "Manager"]),
     ("user", "Kelola User", ["Admin"]),
