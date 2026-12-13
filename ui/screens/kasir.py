@@ -2,6 +2,7 @@ from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
+from logic.product_service import calculate_subtotal
 from ui.components import LEBAR_UI, buat_panel, error, pause, screen, success
 from ui.theme import console
 
@@ -45,10 +46,10 @@ def tambah_ke_keranjang(cart, produk, jumlah_beli):
 
     # cek dulu apakah produk yang sama udah pernah dipilih sebelumnya
     for item in cart:
-        # kalau udah ada di keranjang, tinggal tambah qty dan hitung ulang subtotalnya
+        # kalau udah ada di keranjang, tinggal tambah qty dan hitung ulang subtotalnya pakai logic
         if item["product_id"] == id_prod:
             item["quantity"] = item["quantity"] + jumlah_beli
-            item["subtotal"] = item["price"] * item["quantity"]
+            item["subtotal"] = calculate_subtotal(item["price"], item["quantity"])
             return
 
     # kalau belum ada di keranjang, masukin sebagai baris baru
@@ -57,7 +58,7 @@ def tambah_ke_keranjang(cart, produk, jumlah_beli):
         "name": nama_prod,
         "price": harga_prod,
         "quantity": jumlah_beli,
-        "subtotal": harga_prod * jumlah_beli,
+        "subtotal": calculate_subtotal(harga_prod, jumlah_beli),
     }
     cart.append(item_baru)
 
@@ -366,21 +367,9 @@ def kasir_screen(get_categories, get_products_by_category, cart=None):
 
 # buat ngetes halaman kasir langsung lewat terminal: python -m ui.screens.kasir
 if __name__ == "__main__":
-    from logic.dummy_data import categories as data_kategori
-    from logic.dummy_data import products as data_produk
+    from logic.product_service import get_all_categories, get_products_by_category
 
-    def dummy_semua_kategori():
-        return data_kategori
-
-    def dummy_produk_per_kategori(id_kat):
-        list_produk = []
-        for item in data_produk:
-            # ambil produk yang id kategorinya sama dengan yang dipilih
-            if item["category_id"] == id_kat:
-                list_produk.append(item)
-        return list_produk
-
-    hasil_keranjang = kasir_screen(dummy_semua_kategori, dummy_produk_per_kategori)
+    hasil_keranjang = kasir_screen(get_all_categories, get_products_by_category)
     # kalau hasilnya nggak None berarti kasir lanjut bayar, bukan batal
     if hasil_keranjang is not None:
         screen("Transaksi Kasir", "Ringkasan Awal Keranjang")
