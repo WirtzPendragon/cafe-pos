@@ -84,6 +84,8 @@ if __name__ == "__main__":
     from ui.screens.kasir import buat_keranjang_baru, kasir_screen, render_cart
     from ui.screens.login import login_screen
     from ui.screens.shift import shift_screen
+    from ui.screens.product import product_screen
+    from ui.screens.laporan import laporan_screen
 
     keranjang_aktif = buat_keranjang_baru()
     user_login = login_screen(login)
@@ -119,7 +121,12 @@ if __name__ == "__main__":
             # kalau pilih shift, buka layar buka/tutup shift dan riwayat transaksi
             elif menu_dipilih == "shift":
                 shift_screen(user_login)
-
+            # kalau pilih produk, buka layar manajemen produk
+            elif menu_dipilih == "produk":
+                product_screen()
+            # kalau pilih laporan, buka layar laporan penjualan singkat
+            elif menu_dipilih == "laporan":
+                laporan_screen()
             else:
                 # kalau pilih menu lain yang belum dikerjakan di tahap ini
                 console.print(f"\n  [muted]Menu '{menu_dipilih}' belum disambungkan.[/]")
