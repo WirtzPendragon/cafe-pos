@@ -83,6 +83,7 @@ if __name__ == "__main__":
     from logic.shift_service import get_active_shift
     from ui.screens.kasir import buat_keranjang_baru, kasir_screen, render_cart
     from ui.screens.login import login_screen
+    from ui.screens.shift import shift_screen
 
     keranjang_aktif = buat_keranjang_baru()
     user_login = login_screen(login)
@@ -115,6 +116,10 @@ if __name__ == "__main__":
                     render_cart(hasil_cart)
                     success("Keranjang tersimpan dan siap lanjut ke pembayaran.")
                     pause()
+            # kalau pilih shift, buka layar buka/tutup shift dan riwayat transaksi
+            elif menu_dipilih == "shift":
+                shift_screen(user_login)
+
             else:
                 # kalau pilih menu lain yang belum dikerjakan di tahap ini
                 console.print(f"\n  [muted]Menu '{menu_dipilih}' belum disambungkan.[/]")
