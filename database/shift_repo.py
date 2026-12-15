@@ -51,11 +51,18 @@ def open_shift(user_id: int, opening_cash: Decimal) -> Shift:
 
 
 def close_shift(shift_id: int, closing_cash: Decimal, notes: str = "") -> Shift:
-    """Tutup shift: isi end_time, closing_cash, notes, status 'closed'."""
+    """Tutup shift: isi end_time, closing_cash, notes, status 'closed', dan hitung ulang
+    total_sales + total_transactions dari tabel transactions (sumber kebenaran)."""
     _, affected = execute(
-        "UPDATE shifts SET end_time = NOW(), closing_cash = %s, notes = %s, status = 'closed' "
+        "UPDATE shifts SET "
+        "  end_time = NOW(), "
+        "  closing_cash = %s, "
+        "  notes = %s, "
+        "  status = 'closed', "
+        "  total_sales = (SELECT COALESCE(SUM(total), 0) FROM transactions WHERE shift_id = %s), "
+        "  total_transactions = (SELECT COUNT(*) FROM transactions WHERE shift_id = %s) "
         "WHERE id = %s AND status = 'open'",
-        (closing_cash, notes or None, shift_id),
+        (closing_cash, notes or None, shift_id, shift_id, shift_id),
     )
     if affected == 0:
         raise ValueError(f"Shift {shift_id} tidak ditemukan atau sudah ditutup")
