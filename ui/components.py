@@ -4,7 +4,7 @@ from rich.table import Table
 
 from ui.theme import console
 
-LEBAR_UI = 64
+LEBAR_UI = 74
 NAMA_TOKO = "DOYOX COFFEE · DALUNG, BALI"
 
 
@@ -13,8 +13,8 @@ def screen(title, subtitle=""):
     console.clear()
     # pakai Table.grid (tabel tanpa garis) buat misahin posisi teks kiri dan kanan
     header = Table.grid(expand=True)
-    header.add_column(ratio=1)
-    header.add_column(justify="right")
+    header.add_column(ratio=1, no_wrap=True)
+    header.add_column(justify="right", no_wrap=True)
 
     teks_kiri = f"[brand]{NAMA_TOKO}[/]  [muted]/[/]  [bold]{title}[/]"
     # kalau subtitle diisi, tampilkan di pojok kanan atas

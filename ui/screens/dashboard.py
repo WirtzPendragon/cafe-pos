@@ -75,40 +75,20 @@ def main_menu(user):
         console.input("  [muted]Tekan Enter untuk coba lagi...[/]")
 
 
-# def login sementara buat ngetes ui kalau belum disambung ke database asli
-def cek_login_demo(username, password):
-    # cek kecocokan username dan password untuk 3 role percobaan
-    if username == "admin" and password == "admin":
-        return {"full_name": "Demo Admin", "role": "Admin"}
-    elif username == "manager" and password == "manager":
-        return {"full_name": "Demo Manager", "role": "Manager"}
-    elif username == "kasir" and password == "kasir":
-        return {"full_name": "Demo Kasir", "role": "Kasir"}
-    return None
-
-
-# bagian bawah ini cuma jalan waktu ngetes langsung lewat (python -m ui.screens.dashboard)
+# bagian bawah ini buat ngejalanin alur lengkap: python -m ui.screens.dashboard
+# akun dummy dari logic/dummy_data.py: kasir01 / kasir01job, kasir02 / kasir02job, admin / 123456
 if __name__ == "__main__":
-    from logic.dummy_data import categories as data_kategori
-    from logic.dummy_data import products as data_produk
+    from logic.auth import login
+    from logic.product_service import get_all_categories, get_products_by_category
+    from logic.shift_service import get_active_shift
     from ui.screens.kasir import buat_keranjang_baru, kasir_screen, render_cart
     from ui.screens.login import login_screen
-
-    # fungsi kecil buat ambil semua kategori dummy
-    def ambil_semua_kategori():
-        return data_kategori
-
-    # fungsi kecil buat filter produk dummy berdasarkan id kategori
-    def ambil_produk_per_kategori(id_kategori):
-        hasil = []
-        for p in data_produk:
-            # kalau id kategori produk cocok sama yang dipilih, masukin ke hasil
-            if p["category_id"] == id_kategori:
-                hasil.append(p)
-        return hasil
+    from ui.screens.shift import shift_screen
+    from ui.screens.product import product_screen
+    from ui.screens.laporan import laporan_screen
 
     keranjang_aktif = buat_keranjang_baru()
-    user_login = login_screen(cek_login_demo)
+    user_login = login_screen(login)
 
     # kalau login berhasil (nggak None), baru masuk ke perulangan menu utama
     if user_login is not None:
@@ -118,11 +98,18 @@ if __name__ == "__main__":
             if menu_dipilih == "logout":
                 console.print("  [muted]Berhasil logout.[/]")
                 break
-            # kalau pilih kasir, buka layar pilih kategori dan produk
+            # kalau pilih kasir, cek dulu shift aktifnya terus buka layar kategori & produk
             elif menu_dipilih == "kasir":
+                shift_aktif = get_active_shift(user_login["id"])
+                # kalau kasir belum punya shift open, arahkan buka shift dulu sesuai flowchart
+                if shift_aktif is None:
+                    error("Belum ada shift aktif. Silakan buka shift dulu di menu Buka / Tutup Shift.")
+                    pause()
+                    continue
+
                 hasil_cart = kasir_screen(
-                    ambil_semua_kategori,
-                    ambil_produk_per_kategori,
+                    get_all_categories,
+                    get_products_by_category,
                     keranjang_aktif,
                 )
                 # kalau kasir lanjut bayar (nggak batal balik ke menu), tampilkan ringkasan
@@ -131,6 +118,15 @@ if __name__ == "__main__":
                     render_cart(hasil_cart)
                     success("Keranjang tersimpan dan siap lanjut ke pembayaran.")
                     pause()
+            # kalau pilih shift, buka layar buka/tutup shift dan riwayat transaksi
+            elif menu_dipilih == "shift":
+                shift_screen(user_login)
+            # kalau pilih produk, buka layar manajemen produk
+            elif menu_dipilih == "produk":
+                product_screen()
+            # kalau pilih laporan, buka layar laporan penjualan singkat
+            elif menu_dipilih == "laporan":
+                laporan_screen()
             else:
                 # kalau pilih menu lain yang belum dikerjakan di tahap ini
                 console.print(f"\n  [muted]Menu '{menu_dipilih}' belum disambungkan.[/]")
