@@ -25,7 +25,7 @@ def get_products(category_id: Optional[int] = None,
     """Daftar produk. category_id=None -> semua kategori.
     only_available=True -> hanya yang is_available dan stock > 0."""
     sql = f"SELECT {_COLUMNS} FROM products WHERE 1=1"
-    params []
+    params = []
     if category_id is not None:
         sql += " AND category_id = %s"
         params.append(category_id)
