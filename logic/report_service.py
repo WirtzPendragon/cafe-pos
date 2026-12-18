@@ -1,63 +1,50 @@
-from database.seed_dummy import transactions, shifts
+"""Laporan via MySQL."""
+from database import shift_repo, transaction_repo
+
+
+def _get(row, *keys, default=None):
+    if not row:
+        return default
+    for k in keys:
+        if k in row and row[k] is not None:
+            return row[k]
+    lower_map = {str(k).lower(): v for k, v in row.items()}
+    for k in keys:
+        if k.lower() in lower_map and lower_map[k.lower()] is not None:
+            return lower_map[k.lower()]
+    return default
+
 
 def get_daily_report(report_date):
-    """
-    Mengambil laporan harian berdasarkan tanggal.
-    """
-    daily_transactions = [
-        transaction
-        for transaction in transactions
-        if transaction["created_at"].startswith(report_date)
-        and transaction["status"] == "completed"
-    ]
-
-    total_sales = sum(
-        transaction["total_price"]
-        for transaction in daily_transactions
-    )
-
-    total_transactions = len(daily_transactions)
-
+    rows = transaction_repo.get_transactions_by_date(report_date, with_items=False)
+    total_sales = 0.0
+    for t in rows:
+        total_sales += float(_get(t, "total", "TOTAL", default=0) or 0)
     return {
         "date": report_date,
         "total_sales": total_sales,
-        "total_transactions": total_transactions,
-        "transactions": daily_transactions
-
+        "total_transactions": len(rows),
+        "transactions": rows,
     }
+
 
 def get_shift_report(shift_id):
-    """
-    Mengambil laporan penjualan berdasarkan shift.
-    """
-
-    shift = next(
-        (s for s in shifts if s["id"] == shift_id),
-        None
-    )
-
+    shift = shift_repo.get_shift_by_id(shift_id)
     if shift is None:
         return None
-
-    shift_transactions = [
-        transaction
-        for transaction in transactions
-        if transaction["shift_id"] == shift_id
-        and transaction["status"] == "completed"
-    ]
-
-    total_sales = sum(
-        transaction["total_price"]
-        for transaction in shift_transactions
-    )
-
-    total_transactions = len(shift_transactions)
-
+    rows = transaction_repo.get_transactions_by_shift(shift_id, with_items=False)
+    total_sales = 0.0
+    for t in rows:
+        total_sales += float(_get(t, "total", "TOTAL", default=0) or 0)
     return {
         "shift_id": shift_id,
-        "user_id": shift["user_id"],
-        "status": shift["status"],
+        "user_id": _get(shift, "user_id", "USER_ID"),
+        "status": _get(shift, "status", "STATUS", default=""),
         "total_sales": total_sales,
-        "total_transactions": total_transactions,
-        "transactions": shift_transactions
+        "total_transactions": len(rows),
+        "transactions": rows,
     }
+
+
+def list_shifts_for_date(report_date=None):
+    return shift_repo.get_shifts_by_date(report_date)

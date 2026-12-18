@@ -85,3 +85,4 @@ def get_shifts_by_date(on_date: DateLike = None, cur=None) -> list[dict]:
         c.execute("SELECT s.*, u.full_name AS cashier FROM shifts s JOIN users u ON u.id = s.user_id "
                   "WHERE s.start_time >= %s AND s.start_time < %s ORDER BY s.start_time", (start, end))
         return c.fetchall()
+
