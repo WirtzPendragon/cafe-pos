@@ -1,103 +1,147 @@
-import os
+"""Koneksi MySQL memakai PyMySQL. Konfigurasi dibaca dari config/settings.py (.env).
+
+Cara pakai di repository:
+
+    from database.connection import get_cursor
+
+    with get_cursor() as cur:                 # buka koneksi sendiri
+        cur.execute("SELECT * FROM products WHERE id = %s", (1,))
+        row = cur.fetchone()                  # dict, atau None
+
+Aturan `get_connection()`:
+  - keluar blok tanpa error  -> COMMIT
+  - terjadi error            -> ROLLBACK lalu raise DatabaseError / DuplicateError
+  - selalu                   -> koneksi ditutup
+
+Tes cepat:  python -m database.connection
+"""
 from contextlib import contextmanager
 
-import pymysql
-from dotenv import load_dotenv
+from config import settings
+from database.errors import DatabaseError, DuplicateError
 
-load_dotenv()
-
-
-class DatabaseError(Exception):
-    """Error database dengan pesan yang jelas (gagal konek atau query gagal)."""
+MYSQL_DUPLICATE_ENTRY = 1062
 
 
-def _settings() -> dict:
-    return {
-        "host": os.getenv("DB_HOST", "127.0.0.1"),
-        "port": int(os.getenv("DB_PORT", 3306)),
-        "user": os.getenv("DB_USER", "root"),
-        "password": os.getenv("DB_PASSWORD", ""),
-        "database": os.getenv("DB_NAME", "cafe_pos_db"),
-    }
-
-
-def get_connection():
-    """Buka koneksi baru. Pemanggil bertanggung jawab menutupnya
-    (lebih baik pakai db_connection / db_cursor supaya otomatis tertutup)."""
-    s = _settings()
+def _connect(with_database: bool = True):
     try:
-        return pymysql.connect(
-            **s,
-            charset="utf8mb4",
-            connect_timeout=5,
-            cursorclass=pymysql.cursors.DictCursor,
-        )
-    except pymysql.MySQLError as e:
+        import pymysql
+        from pymysql.constants import CLIENT
+    except ImportError as exc:
+        raise DatabaseError("PyMySQL belum terpasang. Jalankan: pip install -r requirements.txt") from exc
+
+    params = dict(
+        host=settings.DB_HOST,
+        port=settings.DB_PORT,
+        user=settings.DB_USER,
+        password=settings.DB_PASS,
+        charset="utf8mb4",
+        cursorclass=pymysql.cursors.DictCursor,   # hasil query berupa dict
+        autocommit=False,
+        client_flag=CLIENT.FOUND_ROWS,            # rowcount UPDATE = baris yang cocok
+    )
+    if with_database:
+        params["database"] = settings.DB_NAME
+    try:
+        return pymysql.connect(**params)
+    except pymysql.MySQLError as exc:
         raise DatabaseError(
-            f"Gagal terhubung ke MySQL ({s['host']}:{s['port']}, database '{s['database']}', "
-            f"user '{s['user']}'): {e}. Cek Laragon sudah Start dan isi .env sudah benar."
-        ) from e
+            f"Tidak bisa terhubung ke MySQL di {settings.DB_HOST}:{settings.DB_PORT} "
+            f"(user '{settings.DB_USER}', database '{settings.DB_NAME}'): {exc}"
+        ) from exc
 
 
-def _rollback_quietly(conn) -> None:
+def _translate(exc: Exception) -> Exception:
+    """Ubah error PyMySQL menjadi exception milik kita; error lain dibiarkan."""
     try:
-        conn.rollback()
-    except Exception:
-        pass
+        import pymysql
+    except ImportError:
+        return exc
+    if isinstance(exc, pymysql.MySQLError):
+        code = exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
+        if code == MYSQL_DUPLICATE_ENTRY:
+            return DuplicateError(f"Data duplikat: {exc}")
+        return DatabaseError(f"Query gagal: {exc}")
+    return exc
 
 
 @contextmanager
-def db_connection():
-    """with db_connection() as conn:  commit kalau sukses, rollback kalau error, selalu close."""
-    conn = get_connection()
+def get_connection(with_database: bool = True):
+    """Context manager koneksi: commit kalau sukses, rollback kalau error, selalu close."""
+    conn = _connect(with_database)
     try:
         yield conn
         conn.commit()
-    except pymysql.MySQLError as e:
-        _rollback_quietly(conn)
-        raise DatabaseError(f"Query database gagal: {e}") from e
-    except Exception:
-        _rollback_quietly(conn)
-        raise
+    except Exception as exc:
+        conn.rollback()
+        translated = _translate(exc)
+        if translated is exc:
+            raise
+        raise translated from exc
     finally:
         conn.close()
 
 
 @contextmanager
-def db_cursor ():
+def get_cursor(cur=None):
+    """Beri cursor. Kalau `cur` sudah ada (sedang dalam transaksi), pakai cursor itu;
+    kalau tidak, buka koneksi baru dan commit otomatis di akhir."""
+    if cur is not None:
+        yield cur
+        return
+    with get_connection() as conn:
+        with conn.cursor() as new_cur:
+            yield new_cur
+
+
+def test_connection() -> bool:
+    """True kalau bisa konek. Mencetak pesan yang jelas kalau gagal."""
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 AS ok")
+                cur.fetchone()
+        return True
+    except DatabaseError as exc:
+        print(f"Koneksi GAGAL: {exc}")
+        return False
+
+
+# --- Fungsi lama (dipertahankan supaya kode yang sudah ada, mis. report_repo.py, tetap jalan) ---
+db_connection = get_connection
+
+
+def db_cursor():
     """with db_cursor() as cur:  cursor + koneksi, commit/rollback/close otomatis."""
-    with db_connection() as conn:
-        with conn.cursor() as cur:
-            yield cur
+    return get_cursor()
 
 
 def fetch_all(sql, params=()):
     """SELECT banyak baris -> list of dict (kosong kalau tidak ada)."""
-    with db_cursor() as cur:
+    with get_cursor() as cur:
         cur.execute(sql, params)
         return list(cur.fetchall())
 
 
 def fetch_one(sql, params=()):
     """SELECT satu baris -> dict, atau None kalau tidak ada."""
-    with db_cursor() as cur:
+    with get_cursor() as cur:
         cur.execute(sql, params)
         return cur.fetchone()
 
 
 def execute(sql, params=()):
     """INSERT / UPDATE / DELETE. Return (lastrowid, rowcount)."""
-    with db_cursor() as cur:
+    with get_cursor() as cur:
         cur.execute(sql, params)
         return cur.lastrowid, cur.rowcount
 
 
 def check_connection() -> None:
-    """Pastikan MySQL bisa dihubungi. Melempar DatabaseError dengan pesan jelas kalau gagal."""
+    """Pastikan MySQL bisa dihubungi. Melempar DatabaseError kalau gagal."""
     fetch_one("SELECT 1 AS ok")
 
 
 if __name__ == "__main__":
-    check_connection()
-    s = _settings()
-    print(f"Koneksi berhasil: {s['host']}:{s['port']}, database '{s['database']}'")
+    ok = test_connection()
+    print(f"Koneksi OK ke database '{settings.DB_NAME}'" if ok else "Periksa isi file .env kamu.")

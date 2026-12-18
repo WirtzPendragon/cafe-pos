@@ -1,69 +1,87 @@
+"""Query tabel `shifts`."""
+from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from database.connection import execute, fetch_one
-from models.entities import Shift
-
-_COLUMNS = ("id, user_id, start_time, end_time, opening_cash, closing_cash, "
-            "total_sales, total_transactions, status, notes")
+from database.connection import get_cursor
+from database.errors import NotFoundError, ShiftError
+from database.utils import DateLike, day_range
 
 
-def _to_shift(row) -> Shift:
-    return Shift(
-        id=row["id"],
-        user_id=row["user_id"],
-        start_time=row["start_time"],
-        opening_cash=row["opening_cash"],
-        status=row["status"],
-        end_time=row["end_time"],
-        closing_cash=row["closing_cash"],
-        total_sales=row["total_sales"],
-        total_transactions=row["total_transactions"],
-        notes=row["notes"] or "",
-    )
+def get_shift_by_id(shift_id: int, cur=None) -> Optional[dict]:
+    with get_cursor(cur) as c:
+        c.execute("SELECT * FROM shifts WHERE id = %s", (shift_id,))
+        return c.fetchone()
 
 
-def _get_shift(shift_id: int) -> Shift:
-    row = fetch_one(f"SELECT {_COLUMNS} FROM shifts WHERE id = %s", (shift_id,))
-    if row is None:
-        raise ValueError(f"Shift {shift_id} tidak ditemukan")
-    return _to_shift(row)
+def get_active_shift(user_id: Optional[int] = None, cur=None) -> Optional[dict]:
+    """Shift berstatus 'open'. Kalau user_id diisi, hanya milik user itu."""
+    sql, params = "SELECT * FROM shifts WHERE status = 'open'", []
+    if user_id is not None:
+        sql += " AND user_id = %s"
+        params.append(user_id)
+    sql += " ORDER BY start_time DESC, id DESC LIMIT 1"
+    with get_cursor(cur) as c:
+        c.execute(sql, params)
+        return c.fetchone()
 
 
-def get_open_shift(user_id: int) -> Optional[Shift]:
-    """Shift berstatus 'open' milik user itu, atau None."""
-    row = fetch_one(
-        f"SELECT {_COLUMNS} FROM shifts WHERE user_id = %s AND status = 'open' "
-        "ORDER BY start_time DESC LIMIT 1",
-        (user_id,),
-    )
-    return _to_shift(row) if row else None
+def open_shift(user_id: int, opening_cash, cur=None) -> dict:
+    """Buka shift baru. Ditolak (ShiftError) kalau user masih punya shift terbuka."""
+    with get_cursor(cur) as c:
+        if get_active_shift(user_id, cur=c):
+            raise ShiftError("User ini masih punya shift yang terbuka. Tutup dulu sebelum membuka yang baru.")
+        c.execute(
+            "INSERT INTO shifts (user_id, start_time, opening_cash, status) VALUES (%s, %s, %s, 'open')",
+            (user_id, datetime.now(), opening_cash),
+        )
+        return get_shift_by_id(c.lastrowid, cur=c)
 
 
-def open_shift(user_id: int, opening_cash: Decimal) -> Shift:
-    """Buat shift baru (status 'open', start_time = sekarang)."""
-    new_id, _ = execute(
-        "INSERT INTO shifts (user_id, start_time, opening_cash, status) "
-        "VALUES (%s, NOW(), %s, 'open')",
-        (user_id, opening_cash),
-    )
-    return _get_shift(new_id)
+def close_shift(shift_id: int, closing_cash, notes: str = "",
+                total_sales=None, total_transactions=None, cur=None) -> dict:
+    """Tutup shift. Kalau total_sales / total_transactions tidak diisi, dihitung dari tabel transactions."""
+    with get_cursor(cur) as c:
+        shift = get_shift_by_id(shift_id, cur=c)
+        if shift is None:
+            raise NotFoundError(f"Shift #{shift_id} tidak ditemukan.")
+        if shift["status"] != "open":
+            raise ShiftError(f"Shift #{shift_id} sudah ditutup.")
+
+        if total_sales is None or total_transactions is None:
+            c.execute("SELECT COALESCE(SUM(total), 0) AS sales, COUNT(*) AS n "
+                      "FROM transactions WHERE shift_id = %s", (shift_id,))
+            row = c.fetchone()
+            if total_sales is None:
+                total_sales = row["sales"]
+            if total_transactions is None:
+                total_transactions = row["n"]
+
+        c.execute(
+            "UPDATE shifts SET end_time = %s, closing_cash = %s, total_sales = %s, "
+            "total_transactions = %s, status = 'closed', notes = %s WHERE id = %s",
+            (datetime.now(), closing_cash, total_sales, total_transactions, notes, shift_id),
+        )
+        return get_shift_by_id(shift_id, cur=c)
 
 
-def close_shift(shift_id: int, closing_cash: Decimal, notes: str = "") -> Shift:
-    """Tutup shift: isi end_time, closing_cash, notes, status 'closed', dan hitung ulang
-    total_sales + total_transactions dari tabel transactions (sumber kebenaran)."""
-    _, affected = execute(
-        "UPDATE shifts SET "
-        "  end_time = NOW(), "
-        "  closing_cash = %s, "
-        "  notes = %s, "
-        "  status = 'closed', "
-        "  total_sales = (SELECT COALESCE(SUM(total), 0) FROM transactions WHERE shift_id = %s), "
-        "  total_transactions = (SELECT COUNT(*) FROM transactions WHERE shift_id = %s) "
-        "WHERE id = %s AND status = 'open'",
-        (closing_cash, notes or None, shift_id, shift_id, shift_id),
-    )
-    if affected == 0:
-        raise ValueError(f"Shift {shift_id} tidak ditemukan atau sudah ditutup")
-    return _get_shift(shift_id)
+def add_sales(shift_id: int, amount, cur=None) -> None:
+    """Tambah total_sales dan total_transactions (+1) di shift yang MASIH TERBUKA.
+    Dipakai saat menyimpan transaksi. Shift tertutup / tidak ada -> ShiftError."""
+    with get_cursor(cur) as c:
+        c.execute(
+            "UPDATE shifts SET total_sales = total_sales + %s, total_transactions = total_transactions + 1 "
+            "WHERE id = %s AND status = 'open'",
+            (amount, shift_id),
+        )
+        if c.rowcount == 0:
+            raise ShiftError(f"Shift #{shift_id} tidak ditemukan atau sudah ditutup, transaksi tidak bisa disimpan.")
+
+
+def get_shifts_by_date(on_date: DateLike = None, cur=None) -> list[dict]:
+    """Semua shift yang DIMULAI pada tanggal itu (default hari ini), untuk laporan."""
+    start, end = day_range(on_date)
+    with get_cursor(cur) as c:
+        c.execute("SELECT s.*, u.full_name AS cashier FROM shifts s JOIN users u ON u.id = s.user_id "
+                  "WHERE s.start_time >= %s AND s.start_time < %s ORDER BY s.start_time", (start, end))
+        return c.fetchall()
