@@ -1,17 +1,15 @@
-from logic.shift_service import (
-    open_shift,
-    close_shift,
-    get_active_shift
-)
 
-print("=== GET ACTIVE SHIFT ===")
+from logic.shift_service import close_shift, get_active_shift
+
+print("=== SEBELUM SHIFT DITUTUP ===")
 print(get_active_shift(2))
 
-print("\n=== OPEN SHIFT ===")
-print(open_shift(2, 150000))
+print("\n=== TUTUP SHIFT ===")
+result = close_shift(1, 250000, "Shift selesai")
+print(result)
 
-print("\n=== CLOSE SHIFT ===")
-print(close_shift(1, 250000, "Shift selesai"))
+print("\n=== SETELAH SHIFT DITUTUP ===")
+print(get_active_shift(2))
 
-print("\n=== OPEN SHIFT BARU ===")
-print(open_shift(2, 150000))
+print("\n=== COBA TUTUP LAGI ===")
+print(close_shift(1, 250000))

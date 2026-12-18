@@ -1,6 +1,6 @@
 
 from datetime import datetime
-from .dummy_data import shifts
+from .dummy_data import shifts, transactions
 
 
 def open_shift(user_id, opening_cash):
@@ -38,30 +38,58 @@ def open_shift(user_id, opening_cash):
 
 def close_shift(shift_id, closing_cash, notes=None):
     """
-    Menutup shift kasir.
+    Menutup shift dan menghitung total transaksi.
     """
+
+    # Cari shift aktif
+    active_shift = None
 
     for shift in shifts:
         if shift["id"] == shift_id and shift["status"] == "open":
+            active_shift = shift
+            break
 
-            shift["closing_cash"] = closing_cash
-            shift["end_time"] = datetime.now().strftime(
-                "%Y-%m-%d %H:%M:%S"
-            )
-            shift["notes"] = notes
-            shift["status"] = "closed"
+    # Validasi jika tidak ada shift aktif
+    if active_shift is None:
+        return None
 
-            return {
-                "shift_id": shift["id"],
-                "user_id": shift["user_id"],
-                "total_sales": shift["total_sales"],
-                "total_transactions": shift["total_transactions"],
-                "closing_cash": shift["closing_cash"],
-                "notes": shift["notes"],
-                "status": shift["status"]
-            }
+    # Mengambil transaksi yang sudah selesai
+    shift_transactions = [
+        transaction
+        for transaction in transactions
+        if transaction["shift_id"] == shift_id
+        and transaction["status"] == "completed"
+    ]
 
-    return None
+    # Menghitung total penjualan
+    total_sales = sum(
+        transaction["total_price"]
+        for transaction in shift_transactions
+    )
+
+    # Menghitung jumlah transaksi
+    total_transactions = len(shift_transactions)
+
+    # Update data shift
+    active_shift["total_sales"] = total_sales
+    active_shift["total_transactions"] = total_transactions
+    active_shift["closing_cash"] = closing_cash
+    active_shift["end_time"] = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+    active_shift["notes"] = notes
+    active_shift["status"] = "closed"
+
+    return {
+        "shift_id": active_shift["id"],
+        "user_id": active_shift["user_id"],
+        "total_sales": active_shift["total_sales"],
+        "total_transactions": active_shift["total_transactions"],
+        "opening_cash": active_shift["opening_cash"],
+        "closing_cash": active_shift["closing_cash"],
+        "notes": active_shift["notes"],
+        "status": active_shift["status"]
+    }
 
 
 def get_active_shift(user_id):
