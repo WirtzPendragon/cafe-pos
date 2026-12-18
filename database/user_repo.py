@@ -1,36 +1,56 @@
+"""Query tabel `users` (digabung dengan `roles`)."""
 from typing import Optional
 
-from database.connection import fetch_all, fetch_one
-from models.entities import user
+from database.connection import get_cursor
+from database.security import hash_password, verify_password
 
-_BASE = (
-    "SELECT u.id, u.role, r.name AS role, u.username, u.full_name, "
-    "u.id_active, u.created_at, u.password "
-    "FROM users u JOIN roles  r ON r.id = u.role_id"
-)
+_COLUMNS = ("u.id, u.role_id, r.name AS role, u.username, u.full_name, "
+            "u.is_active, u.created_at")
+_FROM = " FROM users u JOIN roles r ON r.id = u.role_id"
 
 
-def _to_user(row) -> User:
-    return User(
-        id=row["id"],
-        role_id=row["role_id"],
-        role=row["role"],
-        username=row["username"],
-        full_name=row["full_name"],
-        is_active=bool(row["is_active"]),
-        created_at=row["created_at"],
-    )
+def get_user_by_username(username: str, cur=None) -> Optional[dict]:
+    """User + nama role + `password_hash`. None kalau username tidak ada."""
+    with get_cursor(cur) as c:
+        c.execute(f"SELECT {_COLUMNS}, u.password AS password_hash{_FROM} WHERE u.username = %s",
+                  (username,))
+        return c.fetchone()
 
 
-def get_user_credentials(username: str) -> Optional[tuple[User, str]]:
-    """Return (User, password_hash) untuk username itu, atau None kalau tidak ada.
-    pengecekan is_active dilakukan di logic."""
-    row = fetch_one(_BASE + " WHERE u.username = %s", (username,))
-    if row is None:
+def get_user_by_id(user_id: int, cur=None) -> Optional[dict]:
+    with get_cursor(cur) as c:
+        c.execute(f"SELECT {_COLUMNS}{_FROM} WHERE u.id = %s", (user_id,))
+        return c.fetchone()
+
+
+def verify_login(username: str, password: str, cur=None) -> Optional[dict]:
+    """Return data user (+ role, TANPA password_hash) kalau username & password benar
+    dan akun aktif. Selain itu None."""
+    row = get_user_by_username(username, cur=cur)
+    if not row or not row["is_active"]:
         return None
-    return _to_user(row), row["password"]
+    if not verify_password(password, row["password_hash"]):
+        return None
+    row.pop("password_hash")
+    return row
 
 
-def list_users() -> list[User]:
-    """Semua user, diurutkan berdasarkan id."""
-    return [_to_user(r) for r in fetch_all(_BASE + " ORDER BY u.id")]
+def get_all_users(cur=None) -> list[dict]:
+    with get_cursor(cur) as c:
+        c.execute(f"SELECT {_COLUMNS}{_FROM} ORDER BY u.id")
+        return c.fetchall()
+
+
+def create_user(role_id: int, username: str, password: str, full_name: str, cur=None) -> int:
+    """Tambah user (password otomatis di-hash). Return id. Username ganda -> DuplicateError."""
+    with get_cursor(cur) as c:
+        c.execute(
+            "INSERT INTO users (role_id, username, password, full_name) VALUES (%s, %s, %s, %s)",
+            (role_id, username, hash_password(password), full_name),
+        )
+        return c.lastrowid
+
+
+def set_user_active(user_id: int, active: bool, cur=None) -> None:
+    with get_cursor(cur) as c:
+        c.execute("UPDATE users SET is_active = %s WHERE id = %s", (1 if active else 0, user_id))
