@@ -1,5 +1,5 @@
 from datetime import datetime
-from .dummy_data import transactions, users, shifts, customers, discounts, payment_methods, transaction_details
+from database.seed_dummy import transactions, users, shifts, customers, discounts, payment_methods, transaction_details
 
 
 def create_transaction(user_id, shift_id, customer_id=None, discount_id=None):

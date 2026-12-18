@@ -1,4 +1,4 @@
-from .dummy_data import roles, users
+from database.seed_dummy import roles, users
 
 
 def create_role(name, description):

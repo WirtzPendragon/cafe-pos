@@ -1,4 +1,4 @@
-from .dummy_data import categories, products
+from database.seed_dummy import categories, products
 
 
 def create_category(name, description):

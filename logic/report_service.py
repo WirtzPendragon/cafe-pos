@@ -1,4 +1,4 @@
-from .dummy_data import transactions, shifts
+from database.seed_dummy import transactions, shifts
 
 def get_daily_report(report_date):
     """
