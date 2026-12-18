@@ -1,5 +1,5 @@
 
-from .dummy_data import products
+from database.seed_dummy import products
 
 
 def create_product(name, category_id, price, stock, description=None):

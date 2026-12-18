@@ -1,5 +1,5 @@
 
-from .dummy_data import users, roles
+from database.seed_dummy import users, roles
 
 
 def login(username, password):

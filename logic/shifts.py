@@ -1,5 +1,5 @@
 from datetime import datetime
-from .dummy_data import shifts, transactions, users
+from database.seed_dummy import shifts, transactions, users
 
 
 def open_shift(user_id, opening_cash):

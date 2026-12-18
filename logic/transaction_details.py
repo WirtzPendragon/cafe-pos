@@ -1,4 +1,4 @@
-from .dummy_data import transaction_details, transactions, products
+from database.seed_dummy import transaction_details, transactions, products
 
 
 def create_transaction_detail(transaction_id, product_id, quantity):
