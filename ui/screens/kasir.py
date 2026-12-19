@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from rich import box
 from rich.panel import Panel
 from rich.table import Table
@@ -336,7 +338,106 @@ def product_list_screen(category, products, cart):
             return "categories"
 
 
-# def utama buat ngejalanin alur kasir dari pilih kategori sampai keranjang keisi
+# def buat nampilin layar pembayaran, hitung pajak ppn 11%, uang customer, kembalian, dan struk
+def pembayaran_screen(cart):
+    metode_list = ["Cash", "QRIS", "Transfer", "Debit"]
+    subtotal = hitung_subtotal_keranjang(cart)
+    pajak_ppn = int(subtotal * 11 / 100)
+    total_tagihan = subtotal + pajak_ppn
+
+    while True:
+        screen("Pembayaran", "Hitung Tagihan & Kembalian")
+        render_cart(cart)
+
+        info_bayar = (
+            f"Subtotal Pesanan  : {format_rupiah(subtotal)}\n"
+            f"PPN (11%)         : {format_rupiah(pajak_ppn)}\n"
+            f"TOTAL TAGIHAN     : [ok]{format_rupiah(total_tagihan)}[/]\n\n"
+            f"[key][1][/] Cash   [key][2][/] QRIS   [key][3][/] Transfer   [key][4][/] Debit\n"
+            f"[key][0][/] Kembali ke Keranjang"
+        )
+        console.print(buat_panel(info_bayar, judul="RINCIAN PEMBAYARAN"))
+
+        pilih_metode = console.input("  [key]Pilih metode bayar (1-4 / 0 batal)[/] > ").strip()
+        # kalau ketik 0, batal bayar dan balik ke layar pilih produk/kategori
+        if pilih_metode == "0":
+            return False
+
+        # pastikan pilihan metode berupa angka 1 sampai 4
+        if not pilih_metode.isdigit() or int(pilih_metode) < 1 or int(pilih_metode) > 4:
+            error("Metode pembayaran tidak valid.")
+            pause()
+            continue
+
+        nama_metode = metode_list[int(pilih_metode) - 1]
+
+        # kalau pilih non-tunai (QRIS/Transfer/Debit), boleh tekan enter buat uang pas
+        if nama_metode != "Cash":
+            uang_txt = console.input(
+                f"  [key]Nominal {nama_metode} (Enter = uang pas {format_rupiah(total_tagihan)})[/] > "
+            ).strip()
+            if uang_txt == "":
+                uang_diterima = total_tagihan
+            elif uang_txt.isdigit():
+                uang_diterima = int(uang_txt)
+            else:
+                error("Nominal uang harus berupa angka.")
+                pause()
+                continue
+        else:
+            # kalau pilih Cash, kasir wajib masukin uang tunai yang dikasih customer
+            uang_txt = console.input(
+                f"  [key]Uang diterima dari customer (min {format_rupiah(total_tagihan)})[/] > "
+            ).strip()
+            if not uang_txt.isdigit():
+                error("Nominal uang harus berupa angka.")
+                pause()
+                continue
+            uang_diterima = int(uang_txt)
+
+        # cek kalau uang yang dikasih customer masih kurang dari total tagihan
+        if uang_diterima < total_tagihan:
+            kurangnya = total_tagihan - uang_diterima
+            error(f"Uang pembayaran kurang {format_rupiah(kurangnya)}. Silakan input ulang.")
+            pause()
+            continue
+
+        kembalian = uang_diterima - total_tagihan
+        waktu_skrg = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        # tampilkan struk pembayaran setelah uang customer cukup
+        screen("Struk Pembayaran", f"Metode: {nama_metode}")
+        tabel_struk = Table(show_header=False, box=None, padding=(0, 1), expand=True)
+        tabel_struk.add_column("Keterangan", ratio=1)
+        tabel_struk.add_column("Nominal", justify="right", no_wrap=True)
+
+        for item in cart:
+            label_item = f"{item['name']} ({item['quantity']} x {format_rupiah(item['price'])})"
+            tabel_struk.add_row(label_item, format_rupiah(item["subtotal"]))
+
+        tabel_struk.add_row("", "")
+        tabel_struk.add_row("Subtotal", format_rupiah(subtotal))
+        tabel_struk.add_row("PPN (11%)", format_rupiah(pajak_ppn))
+        tabel_struk.add_row("[bold]TOTAL BAYAR[/]", f"[ok]{format_rupiah(total_tagihan)}[/]")
+        tabel_struk.add_row(f"Uang Customer ({nama_metode})", format_rupiah(uang_diterima))
+        tabel_struk.add_row("[bold]KEMBALIAN[/]", f"[key]{format_rupiah(kembalian)}[/]")
+
+        console.print(
+            buat_panel(
+                tabel_struk,
+                judul="STRUK TRANSAKSI LUNAS",
+                catatan_bawah=f"Waktu: {waktu_skrg}",
+                warna_garis="brand",
+            )
+        )
+        success(f"Pembayaran berhasil. Kembalian customer: {format_rupiah(kembalian)}")
+        pause()
+        # kosongkan isi keranjang supaya siap dipakai pelanggan berikutnya
+        cart.clear()
+        return True
+
+
+# def utama buat ngejalanin alur kasir dari pilih kategori, keranjang, sampai bayar
 # fungsi pengambil kategori & produk diterima lewat parameter supaya UI tidak akses database langsung
 def kasir_screen(get_categories, get_products_by_category, cart=None):
     # kalau belum dikasih keranjang dari luar, bikinin keranjang baru yang kosong
@@ -352,28 +453,28 @@ def kasir_screen(get_categories, get_products_by_category, cart=None):
         # kalau dari layar kategori milih balik ke menu utama
         if aksi == "back":
             return None
-        # kalau dari layar kategori milih lanjut bayar, balikin isi keranjangnya
+        # kalau dari layar kategori milih lanjut bayar, buka layar pembayaran
         if aksi == "checkout":
-            return keranjang
+            selesai_bayar = pembayaran_screen(keranjang)
+            if selesai_bayar:
+                return None
+            continue
 
         id_kat = int(ambil_nilai(kategori_terpilih, "id"))
         produk_kategori = get_products_by_category(id_kat)
         langkah_lanjut = product_list_screen(kategori_terpilih, produk_kategori, keranjang)
 
-        # kalau kasir pencet L langsung dari dalam layar produk, lanjut ke pembayaran
+        # kalau kasir pencet L langsung dari dalam layar produk, buka layar pembayaran
         if langkah_lanjut == "checkout":
-            return keranjang
-
+            selesai_bayar = pembayaran_screen(keranjang)
+            if selesai_bayar:
+                return None
 
 # buat ngetes halaman kasir langsung lewat terminal: python -m ui.screens.kasir
 if __name__ == "__main__":
     from logic.product_service import get_all_categories, get_products_by_category
 
-    hasil_keranjang = kasir_screen(get_all_categories, get_products_by_category)
-    # kalau hasilnya nggak None berarti kasir lanjut bayar, bukan batal
-    if hasil_keranjang is not None:
-        screen("Transaksi Kasir", "Ringkasan Awal Keranjang")
-        render_cart(hasil_keranjang)
-        success("Keranjang siap diteruskan ke tahap pembayaran.")
-    else:
-        console.print("  [muted]Transaksi dibatalkan / kembali ke Menu Utama.[/]")
+    kasir_screen(get_all_categories, get_products_by_category)
+    console.print("  [muted]Kembali ke Menu Utama.[/]")
+
+
