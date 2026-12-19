@@ -1,28 +1,38 @@
+from datetime import datetime
+
 from rich import box
 from rich.table import Table
 
-from logic.dummy_data import transactions
+from logic.report_service import get_daily_report, get_shift_report
 from logic.shift_service import close_shift, get_active_shift, open_shift
 from ui.components import buat_panel, error, pause, screen, success
 from ui.screens.kasir import format_rupiah
 from ui.theme import console
 
 
-# def buat nampilin layar daftar riwayat transaksi (bisa per shift atau per tanggal)
+# def buat nampilin layar daftar riwayat transaksi dari database (per shift atau per tanggal)
 def riwayat_transaksi_screen(filter_shift_id=None, filter_tanggal=""):
-    screen("Riwayat Transaksi", "Daftar Transaksi")
+    # kalau difilter per shift, ambil transaksi lewat get_shift_report
+    if filter_shift_id is not None:
+        info_sub = f"Shift #{filter_shift_id}"
+        rekap = get_shift_report(filter_shift_id)
+        if rekap is not None:
+            hasil_trx = rekap["transactions"]
+        else:
+            hasil_trx = []
+    else:
+        # kalau tidak pilih shift tertentu, ambil transaksi harian (default hari ini)
+        if filter_tanggal == "":
+            tgl_pakai = datetime.now().strftime("%Y-%m-%d")
+        else:
+            tgl_pakai = filter_tanggal
+        info_sub = f"Tanggal: {tgl_pakai}"
+        rekap = get_daily_report(tgl_pakai)
+        hasil_trx = rekap["transactions"]
 
-    hasil_trx = []
-    for trx in transactions:
-        # kalau difilter per shift, lewati transaksi yang shift_id nya beda
-        if filter_shift_id is not None and trx["shift_id"] != filter_shift_id:
-            continue
-        # kalau difilter per tanggal, cocokkan bagian depan tanggal transaksi
-        if filter_tanggal and not trx["created_at"].startswith(filter_tanggal):
-            continue
-        hasil_trx.append(trx)
+    screen("Riwayat Transaksi", info_sub)
 
-    # kalau belum ada transaksi yang cocok, tampilkan kotak pesan kosong
+    # kalau belum ada transaksi di database pada shift/tanggal ini
     if len(hasil_trx) == 0:
         pesan = "[muted]Belum ada data riwayat transaksi.[/]"
         console.print(buat_panel(pesan, judul="RIWAYAT TRANSAKSI"))
@@ -30,19 +40,24 @@ def riwayat_transaksi_screen(filter_shift_id=None, filter_tanggal=""):
         return
 
     tabel = Table(box=box.SIMPLE_HEAD, padding=(0, 1), expand=True)
-    tabel.add_column("ID", style="key", no_wrap=True)
+    tabel.add_column("Invoice", style="key", no_wrap=True)
     tabel.add_column("Waktu", ratio=1)
     tabel.add_column("Shift", justify="center")
-    tabel.add_column("Status")
+    tabel.add_column("Metode")
     tabel.add_column("Total", justify="right", style="ok")
 
     for trx in hasil_trx:
+        kode_inv = str(trx.get("invoice_number", f"#{trx['id']}"))
+        waktu_trx = str(trx.get("created_at", "-"))
+        metode_bayar = str(trx.get("payment_method", "-"))
+        nominal_total = trx.get("total", 0)
+
         tabel.add_row(
-            f"#{trx['id']}",
-            trx["created_at"],
+            kode_inv,
+            waktu_trx,
             str(trx["shift_id"]),
-            trx["status"],
-            format_rupiah(trx["total_price"]),
+            metode_bayar,
+            format_rupiah(nominal_total),
         )
 
     judul_kotak = f"RIWAYAT TRANSAKSI ({len(hasil_trx)} DATA)"
@@ -59,8 +74,9 @@ def shift_screen(user):
         shift_aktif = get_active_shift(id_user)
         screen("Buka / Tutup Shift", nama_user)
 
-        # kalau kasir belum punya shift aktif (status open)
+        # kalau kasir belum punya shift aktif (status open) di database
         if shift_aktif is None:
+            hari_ini = datetime.now().strftime("%Y-%m-%d")
             info = (
                 "[muted]Status saat ini:[/] [err]Tidak ada shift aktif[/]\n\n"
                 "[key][1][/] Buka Shift Baru\n"
@@ -73,10 +89,10 @@ def shift_screen(user):
             # kalau ketik 0, balik ke menu utama
             if aksi == "0":
                 return
-            # kalau ketik 2, tanya filter tanggal lalu buka riwayat transaksi
+            # kalau ketik 2, tanya filter tanggal lalu ambil riwayat dari database
             elif aksi == "2":
                 tgl = console.input(
-                    "  [key]Filter tanggal YYYY-MM-DD (kosongkan = semua)[/] > "
+                    f"  [key]Tanggal YYYY-MM-DD (Enter = {hari_ini})[/] > "
                 ).strip()
                 riwayat_transaksi_screen(filter_tanggal=tgl)
             # kalau ketik 1, input modal awal untuk buka shift baru
@@ -96,14 +112,15 @@ def shift_screen(user):
                 pause()
             continue
 
-        # kalau ada shift aktif, hitung jumlah transaksi dan penjualan di shift ini
+        # kalau ada shift aktif, ambil rekap transaksinya lewat report_service
         id_shift = shift_aktif["id"]
-        jml_trx = 0
-        total_jual = 0
-        for trx in transactions:
-            if trx["shift_id"] == id_shift and trx["status"] == "completed":
-                jml_trx = jml_trx + 1
-                total_jual = total_jual + trx["total_price"]
+        rekap_shift = get_shift_report(id_shift)
+        if rekap_shift is not None:
+            jml_trx = rekap_shift["total_transactions"]
+            total_jual = rekap_shift["total_sales"]
+        else:
+            jml_trx = 0
+            total_jual = 0
 
         ringkasan = (
             f"ID Shift          : [bold]#{id_shift}[/]\n"
@@ -137,7 +154,7 @@ def shift_screen(user):
             yakin = console.input(
                 "  [key]Yakin tutup shift sekarang? (y/n)[/] > "
             ).strip().lower()
-            # kalau kasir ketik y, tutup shift lewat shift_service
+            # kalau kasir ketik y, tutup shift di database lewat shift_service
             if yakin == "y":
                 close_shift(id_shift, int(kas_akhir), catatan)
                 success("Shift berhasil ditutup.")
