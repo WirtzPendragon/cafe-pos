@@ -1,12 +1,13 @@
-from datetime import datetime
-
 from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
 from logic.product_service import calculate_subtotal
+from logic.transactions import checkout
 from ui.components import LEBAR_UI, buat_panel, error, pause, screen, success
 from ui.theme import console
+from logic.product_service import calculate_subtotal
+from logic.transactions import checkout
 
 
 # def pembantu buat ngambil data produk/kategori baik dari dict ataupun object
@@ -299,7 +300,6 @@ def product_list_screen(category, products, cart):
         nama_terpilih = str(ambil_nilai(produk_dipilih, "name"))
         stok_db = int(ambil_nilai(produk_dipilih, "stock", 0))
         sisa_bisa_dibeli = stok_db - cek_jumlah_di_keranjang(cart, id_terpilih)
-
         # kalau semua stok produk ini udah diambil di keranjang, nggak bisa nambah lagi
         if sisa_bisa_dibeli <= 0:
             error(f"Seluruh stok {nama_terpilih} sudah masuk di keranjang.")
@@ -339,7 +339,7 @@ def product_list_screen(category, products, cart):
 
 
 # def buat nampilin layar pembayaran, hitung pajak ppn 11%, uang customer, kembalian, dan struk
-def pembayaran_screen(cart):
+def pembayaran_screen(cart, user_id, shift_id):
     metode_list = ["Cash", "QRIS", "Transfer", "Debit"]
     subtotal = hitung_subtotal_keranjang(cart)
     pajak_ppn = int(subtotal * 11 / 100)
@@ -403,6 +403,15 @@ def pembayaran_screen(cart):
             continue
 
         kembalian = uang_diterima - total_tagihan
+
+        # simpan transaksi ke database dulu (stok berkurang, total shift naik), baru tampilkan struk
+        try:
+            checkout(user_id, shift_id, cart, nama_metode, uang_diterima)
+        except Exception as e:
+            error(f"Gagal menyimpan transaksi: {e}")
+            pause()
+            continue
+
         waktu_skrg = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         # tampilkan struk pembayaran setelah uang customer cukup
@@ -439,7 +448,7 @@ def pembayaran_screen(cart):
 
 # def utama buat ngejalanin alur kasir dari pilih kategori, keranjang, sampai bayar
 # fungsi pengambil kategori & produk diterima lewat parameter supaya UI tidak akses database langsung
-def kasir_screen(get_categories, get_products_by_category, cart=None):
+def kasir_screen(get_categories, get_products_by_category, cart=None, user_id=None, shift_id=None):
     # kalau belum dikasih keranjang dari luar, bikinin keranjang baru yang kosong
     if cart is None:
         keranjang = buat_keranjang_baru()
@@ -453,9 +462,9 @@ def kasir_screen(get_categories, get_products_by_category, cart=None):
         # kalau dari layar kategori milih balik ke menu utama
         if aksi == "back":
             return None
-        # kalau dari layar kategori milih lanjut bayar, buka layar pembayaran
+        # kalau dari layar kategori milih lanjut bayar, balikin isi keranjangnya
         if aksi == "checkout":
-            selesai_bayar = pembayaran_screen(keranjang)
+            selesai_bayar = pembayaran_screen(keranjang, user_id, shift_id)
             if selesai_bayar:
                 return None
             continue
@@ -464,17 +473,22 @@ def kasir_screen(get_categories, get_products_by_category, cart=None):
         produk_kategori = get_products_by_category(id_kat)
         langkah_lanjut = product_list_screen(kategori_terpilih, produk_kategori, keranjang)
 
-        # kalau kasir pencet L langsung dari dalam layar produk, buka layar pembayaran
+        # kalau kasir pencet L langsung dari dalam layar produk, lanjut ke pembayaran
         if langkah_lanjut == "checkout":
-            selesai_bayar = pembayaran_screen(keranjang)
+            selesai_bayar = pembayaran_screen(keranjang, user_id, shift_id)
             if selesai_bayar:
                 return None
+
 
 # buat ngetes halaman kasir langsung lewat terminal: python -m ui.screens.kasir
 if __name__ == "__main__":
     from logic.product_service import get_all_categories, get_products_by_category
 
-    kasir_screen(get_all_categories, get_products_by_category)
-    console.print("  [muted]Kembali ke Menu Utama.[/]")
-
-
+    hasil_keranjang = kasir_screen(get_all_categories, get_products_by_category)
+    # kalau hasilnya nggak None berarti kasir lanjut bayar, bukan batal
+    if hasil_keranjang is not None:
+        screen("Transaksi Kasir", "Ringkasan Awal Keranjang")
+        render_cart(hasil_keranjang)
+        success("Keranjang siap diteruskan ke tahap pembayaran.")
+    else:
+        console.print("  [muted]Transaksi dibatalkan / kembali ke Menu Utama.[/]")
