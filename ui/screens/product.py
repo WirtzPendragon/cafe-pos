@@ -1,42 +1,10 @@
 from rich import box
 from rich.table import Table
 
-from logic.dummy_data import products
-from logic.product_service import get_all_categories
+from logic.product_service import add_product, get_all_categories, get_all_products
 from ui.components import buat_panel, error, pause, screen, success
 from ui.screens.kasir import format_rupiah
 from ui.theme import console
-
-# coba pakai fungsi terbaru dari logic (kalau PR #50 Doyik udah di-merge)
-try:
-    from logic.product_service import add_product, get_all_products
-except ImportError:
-    # cadangan sementara kalau PR #50 belum masuk ke develop
-    def get_all_products():
-        return products
-
-    def add_product(name, category_id, price, stock, description=None):
-        # cek apakah id kategori ada di daftar kategori
-        ada_kat = False
-        for k in get_all_categories():
-            if k["id"] == category_id:
-                ada_kat = True
-        if not ada_kat or price <= 0:
-            return None
-
-        id_baru = len(products) + 1
-        produk_baru = {
-            "id": id_baru,
-            "category_id": category_id,
-            "name": name,
-            "description": description,
-            "price": price,
-            "stock": stock,
-            "is_available": True,
-        }
-        products.append(produk_baru)
-        return produk_baru
-
 
 # def pembantu buat nyari nama kategori berdasarkan category_id produk
 def cari_nama_kategori(id_kat, daftar_kategori):
