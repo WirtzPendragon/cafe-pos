@@ -1,7 +1,34 @@
 
 from datetime import datetime
 from database.connection import get_connection
+from database import transaction_repo
 
+# id metode bayar di MySQL: Cash=1, QRIS=2, Transfer=3, Debit=4
+METODE_ID = {"Cash": 1, "QRIS": 2, "Transfer": 3, "Debit": 4}
+
+def checkout(user_id, shift_id, cart, nama_metode, uang_diterima):
+    subtotal = sum(item["subtotal"] for item in cart)
+    pajak = int(subtotal * 11 / 100)
+    total = subtotal + pajak
+
+    data = {
+        "shift_id": shift_id,
+        "user_id": user_id,
+        "subtotal": subtotal,
+        "taxable_amount": subtotal,
+        "tax_rate": 11,
+        "tax_amount": pajak,
+        "total": total,
+        "payment_method_id": METODE_ID[nama_metode],
+        "paid_amount": uang_diterima,
+        "change_amount": uang_diterima - total,
+    }
+    items = [
+        {"product_id": i["product_id"], "quantity": i["quantity"],
+         "price": i["price"], "subtotal": i["subtotal"]}
+        for i in cart
+    ]
+    return transaction_repo.save_transaction_full(data, items)
 
 def create_transaction(user_id, shift_id, customer_id=None, discount_id=None):
     with get_connection() as conn:
