@@ -14,6 +14,7 @@ from logic.product_service import get_all_categories, get_products_by_category
 from logic.shift_service import get_active_shift
 from ui.components import error, pause, screen, success
 from ui.screens.dashboard import main_menu
+from ui.screens.discount import discount_screen
 from ui.screens.kasir import buat_keranjang_baru, kasir_screen, render_cart
 from ui.screens.laporan import laporan_screen
 from ui.screens.login import login_screen
@@ -59,6 +60,10 @@ def run() -> None:
 
         if menu_dipilih == "produk":
             product_screen()
+            continue
+
+        if menu_dipilih == "diskon":
+            discount_screen()
             continue
 
         if menu_dipilih == "laporan":

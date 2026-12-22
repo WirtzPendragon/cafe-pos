@@ -2,22 +2,44 @@
 from datetime import datetime
 from database.connection import get_connection
 from database import transaction_repo
+from logic import discount_service
 
 # id metode bayar di MySQL: Cash=1, QRIS=2, Transfer=3, Debit=4
 METODE_ID = {"Cash": 1, "QRIS": 2, "Transfer": 3, "Debit": 4}
 
-def checkout(user_id, shift_id, cart, nama_metode, uang_diterima):
+def checkout(user_id, shift_id, cart, nama_metode, uang_diterima,
+             discount_id=None, total_tampil=None):
     subtotal = sum(item["subtotal"] for item in cart)
-    pajak = int(subtotal * 11 / 100)
-    total = subtotal + pajak
+
+    # diskon dicek ulang di sini: bisa saja baru diubah / dinonaktifkan admin
+    diskon = None
+    if discount_id is not None:
+        diskon = discount_service.get_usable_discount(discount_id, subtotal)
+        if diskon is None:
+            raise ValueError("Diskon sudah tidak berlaku. Pilih ulang diskon.")
+
+    tagihan = discount_service.hitung_tagihan(subtotal, diskon)
+    total = tagihan["total"]
+    if total_tampil is not None and total != total_tampil:
+        raise ValueError("Nilai diskon baru saja berubah. Cek ulang total tagihan.")
+
+    if nama_metode not in METODE_ID:
+        raise ValueError(f"Metode pembayaran '{nama_metode}' tidak dikenal.")
+    if uang_diterima < total:
+        raise ValueError("Uang diterima kurang dari total tagihan.")
+    # non-tunai harus pas: tidak ada kembalian untuk QRIS / Transfer / Debit
+    if nama_metode != "Cash" and uang_diterima != total:
+        raise ValueError(f"Pembayaran {nama_metode} harus sebesar total tagihan (tanpa kembalian).")
 
     data = {
         "shift_id": shift_id,
         "user_id": user_id,
         "subtotal": subtotal,
-        "taxable_amount": subtotal,
-        "tax_rate": 11,
-        "tax_amount": pajak,
+        "discount_id": discount_id,
+        "discount_amount": tagihan["discount_amount"],
+        "taxable_amount": tagihan["taxable_amount"],
+        "tax_rate": discount_service.PERSEN_PPN,
+        "tax_amount": tagihan["tax_amount"],
         "total": total,
         "payment_method_id": METODE_ID[nama_metode],
         "paid_amount": uang_diterima,

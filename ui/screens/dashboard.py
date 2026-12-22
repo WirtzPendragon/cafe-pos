@@ -8,6 +8,7 @@ DAFTAR_MENU = [
     ("kasir", "Transaksi Kasir", ["Kasir"]),
     ("shift", "Buka / Tutup Shift", ["Kasir"]),
     ("produk", "Kelola Produk", ["Admin", "Manager"]),
+    ("diskon", "Kelola Diskon", ["Admin"]),
     ("laporan", "Laporan Penjualan", ["Admin", "Manager"]),
     ("user", "Kelola User", ["Admin"]),
 ]

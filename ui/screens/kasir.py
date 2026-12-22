@@ -1,9 +1,12 @@
 from datetime import datetime
 
 from rich import box
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
+from logic.discount_service import (get_available_discounts, get_usable_discount,
+                                    hitung_potongan, hitung_tagihan)
 from logic.product_service import calculate_subtotal
 from logic.transactions import checkout
 from ui.components import LEBAR_UI, buat_panel, error, pause, screen, success
@@ -338,30 +341,92 @@ def product_list_screen(category, products, cart):
             return "categories"
 
 
+# def buat nulis keterangan nilai diskon, misal "10%" atau "Rp 5.000"
+def label_nilai_diskon(diskon):
+    if diskon["type"] == "percentage":
+        return f"{float(diskon['value']):g}%"
+    return format_rupiah(diskon["value"])
+
+
+# def buat milih diskon yang berlaku untuk belanjaan ini, balikin id diskon (None = tanpa diskon)
+def pilih_diskon_screen(subtotal, id_sekarang):
+    daftar = get_available_discounts(subtotal)
+    screen("Pembayaran", "Pilih Diskon")
+
+    if len(daftar) == 0:
+        console.print(buat_panel("[muted]Tidak ada diskon yang berlaku untuk belanjaan ini.[/]", judul="DISKON"))
+        pause()
+        return None
+
+    tabel = Table(box=box.SIMPLE_HEAD, padding=(0, 1), expand=True)
+    tabel.add_column("Kode", style="key", no_wrap=True)
+    tabel.add_column("Nama Diskon", ratio=1)
+    tabel.add_column("Nilai", justify="right", no_wrap=True)
+    tabel.add_column("Potongan", justify="right", style="ok", no_wrap=True)
+    for nomor, diskon in enumerate(daftar, start=1):
+        tabel.add_row(
+            f"[{nomor}]",
+            escape(diskon["name"]),
+            label_nilai_diskon(diskon),
+            format_rupiah(hitung_potongan(diskon, subtotal)),
+        )
+    console.print(buat_panel(tabel, judul="DISKON TERSEDIA", catatan_bawah="[H] Tanpa Diskon · [0] Batal"))
+
+    while True:
+        pilihan = console.input(f"  [key]Pilih diskon (1-{len(daftar)} / H / 0)[/] > ").strip().lower()
+        if pilihan == "0":
+            return id_sekarang
+        if pilihan == "h":
+            return None
+        if pilihan.isdigit() and 1 <= int(pilihan) <= len(daftar):
+            return daftar[int(pilihan) - 1]["id"]
+        error("Pilihan diskon tidak valid.")
+
+
 # def buat nampilin layar pembayaran, hitung pajak ppn 11%, uang customer, kembalian, dan struk
 def pembayaran_screen(cart, user_id, shift_id):
     metode_list = ["Cash", "QRIS", "Transfer", "Debit"]
     subtotal = hitung_subtotal_keranjang(cart)
-    pajak_ppn = int(subtotal * 11 / 100)
-    total_tagihan = subtotal + pajak_ppn
+    id_diskon = None
 
     while True:
+        # dihitung ulang tiap putaran supaya ikut perubahan diskon
+        diskon = None
+        if id_diskon is not None:
+            diskon = get_usable_discount(id_diskon, subtotal)
+            if diskon is None:
+                id_diskon = None
+        tagihan = hitung_tagihan(subtotal, diskon)
+        potongan = tagihan["discount_amount"]
+        pajak_ppn = tagihan["tax_amount"]
+        total_tagihan = tagihan["total"]
+
+        if diskon is None:
+            baris_diskon = "Diskon            : [muted]-[/]\n"
+        else:
+            baris_diskon = f"Diskon            : -{format_rupiah(potongan)} ({escape(diskon['name'])})\n"
+
         screen("Pembayaran", "Hitung Tagihan & Kembalian")
         render_cart(cart)
 
         info_bayar = (
             f"Subtotal Pesanan  : {format_rupiah(subtotal)}\n"
+            f"{baris_diskon}"
             f"PPN (11%)         : {format_rupiah(pajak_ppn)}\n"
             f"TOTAL TAGIHAN     : [ok]{format_rupiah(total_tagihan)}[/]\n\n"
             f"[key][1][/] Cash   [key][2][/] QRIS   [key][3][/] Transfer   [key][4][/] Debit\n"
-            f"[key][0][/] Kembali ke Keranjang"
+            f"[key][D][/] Pilih Diskon   [key][0][/] Kembali ke Keranjang"
         )
         console.print(buat_panel(info_bayar, judul="RINCIAN PEMBAYARAN"))
 
-        pilih_metode = console.input("  [key]Pilih metode bayar (1-4 / 0 batal)[/] > ").strip()
+        pilih_metode = console.input("  [key]Pilih metode bayar (1-4 / D diskon / 0 batal)[/] > ").strip()
         # kalau ketik 0, batal bayar dan balik ke layar pilih produk/kategori
         if pilih_metode == "0":
             return False
+
+        if pilih_metode.lower() == "d":
+            id_diskon = pilih_diskon_screen(subtotal, id_diskon)
+            continue
 
         # pastikan pilihan metode berupa angka 1 sampai 4
         if not pilih_metode.isdigit() or int(pilih_metode) < 1 or int(pilih_metode) > 4:
@@ -406,7 +471,8 @@ def pembayaran_screen(cart, user_id, shift_id):
 
         # simpan transaksi ke database dulu (stok berkurang, total shift naik), baru tampilkan struk
         try:
-            checkout(user_id, shift_id, cart, nama_metode, uang_diterima)
+            checkout(user_id, shift_id, cart, nama_metode, uang_diterima,
+                     discount_id=id_diskon, total_tampil=total_tagihan)
         except Exception as e:
             error(f"Gagal menyimpan transaksi: {e}")
             pause()
@@ -426,6 +492,8 @@ def pembayaran_screen(cart, user_id, shift_id):
 
         tabel_struk.add_row("", "")
         tabel_struk.add_row("Subtotal", format_rupiah(subtotal))
+        if diskon is not None:
+            tabel_struk.add_row(f"Diskon ({escape(diskon['name'])})", f"-{format_rupiah(potongan)}")
         tabel_struk.add_row("PPN (11%)", format_rupiah(pajak_ppn))
         tabel_struk.add_row("[bold]TOTAL BAYAR[/]", f"[ok]{format_rupiah(total_tagihan)}[/]")
         tabel_struk.add_row(f"Uang Customer ({nama_metode})", format_rupiah(uang_diterima))
