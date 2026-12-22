@@ -51,6 +51,28 @@ def create_user(role_id: int, username: str, password: str, full_name: str, cur=
         return c.lastrowid
 
 
+def update_user(user_id: int, role_id=None, username=None, password=None,
+                full_name=None, cur=None) -> None:
+    """Ubah field yang tidak None (password otomatis di-hash). Username ganda -> DuplicateError."""
+    fields, params = [], []
+    if role_id is not None:
+        fields.append("role_id = %s")
+        params.append(role_id)
+    if username is not None:
+        fields.append("username = %s")
+        params.append(username)
+    if password is not None:
+        fields.append("password = %s")
+        params.append(hash_password(password))
+    if full_name is not None:
+        fields.append("full_name = %s")
+        params.append(full_name)
+    if not fields:
+        return
+    with get_cursor(cur) as c:
+        c.execute(f"UPDATE users SET {', '.join(fields)} WHERE id = %s", (*params, user_id))
+
+
 def set_user_active(user_id: int, active: bool, cur=None) -> None:
     with get_cursor(cur) as c:
         c.execute("UPDATE users SET is_active = %s WHERE id = %s", (1 if active else 0, user_id))

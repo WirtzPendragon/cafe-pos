@@ -19,6 +19,7 @@ from ui.screens.laporan import laporan_screen
 from ui.screens.login import login_screen
 from ui.screens.product import product_screen
 from ui.screens.shift import shift_screen
+from ui.screens.user import user_screen
 from ui.theme import console
 
 
@@ -65,8 +66,7 @@ def run() -> None:
             continue
 
         if menu_dipilih == "user":
-            console.print("\n  [muted]Menu Kelola User belum disambungkan di UI (logic sudah ada di logic/users.py).[/]")
-            pause()
+            user_screen(user_login)
             continue
 
         console.print(f"\n  [muted]Menu '{menu_dipilih}' belum disambungkan.[/]")
