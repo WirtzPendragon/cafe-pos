@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS shifts (
 	closing_cash 			DECIMAL(12,2) NULL,
 	total_sales				DECIMAL(12,2) NOT NULL DEFAULT 0,
 	total_transactions 	INT NOT NULL DEFAULT 0,
-	STATUS             	ENUM('open','closed') NOT NULL DEFAULT 'open',
+	status             	ENUM('open','closed') NOT NULL DEFAULT 'open',
 	notes						TEXT NULL,
 	FOREIGN KEY (user_id) REFERENCES users(id)  ON UPDATE CASCADE ON DELETE RESTRICT
 )	ENGINE=INNODB;
