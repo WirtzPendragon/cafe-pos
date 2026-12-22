@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from rich import box
 from rich.panel import Panel
 from rich.table import Table
@@ -6,8 +8,6 @@ from logic.product_service import calculate_subtotal
 from logic.transactions import checkout
 from ui.components import LEBAR_UI, buat_panel, error, pause, screen, success
 from ui.theme import console
-from logic.product_service import calculate_subtotal
-from logic.transactions import checkout
 
 
 # def pembantu buat ngambil data produk/kategori baik dari dict ataupun object
