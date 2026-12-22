@@ -6,6 +6,7 @@ Yang paling penting: save_transaction_full() menyimpan semuanya dalam SATU trans
 from datetime import datetime
 from typing import Optional
 
+
 from database.connection import get_connection, get_cursor
 from database.errors import DatabaseError
 from database import product_repo, shift_repo

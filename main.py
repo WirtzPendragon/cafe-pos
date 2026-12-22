@@ -47,12 +47,9 @@ def run() -> None:
                 get_all_categories,
                 get_products_by_category,
                 keranjang_aktif,
+                user_id=user_login["id"],
+                shift_id=shift_aktif["id"],
             )
-            if hasil_cart is not None:
-                screen("Transaksi Kasir", "Ringkasan Keranjang")
-                render_cart(hasil_cart)
-                success("Keranjang tersimpan dan siap lanjut ke pembayaran.")
-                pause()
             continue
 
         if menu_dipilih == "shift":
